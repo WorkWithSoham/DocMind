@@ -1,0 +1,24 @@
+# Dev-only override: adds the single polyglot dev container (Java 21 + Python 3.12)
+# to the stack defined in ../docker-compose.yml.
+# Relative paths resolve from the repo root (the first compose file's directory).
+
+services:
+  dev:
+    build: .devcontainer
+    command: sleep infinity # stays alive; VS Code attaches to it
+    volumes:
+      - .:/workspace:cached
+      - m2-cache:/home/vscode/.m2 # Maven downloads survive rebuilds
+      - uv-cache:/home/vscode/.cache/uv # Python package cache survives rebuilds
+    env_file: .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # reach LM Studio running on the Mac
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  m2-cache:
+  uv-cache:

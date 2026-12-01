@@ -1,0 +1,39 @@
+{
+  "name": "DocMind",
+  "dockerComposeFile": ["../docker-compose.yml", "compose.dev.yml"],
+  "service": "dev",
+  "runServices": ["dev", "postgres", "flyway", "rabbitmq"],
+  "workspaceFolder": "/workspace",
+
+  // Runs on the Mac before the containers start: make sure .env exists.
+  "initializeCommand": "test -f .env || cp .env.example .env",
+
+  "features": {
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "21",
+      "jdkDistro": "tem"
+    },
+    // Lets Testcontainers start sibling containers via the Mac's Docker.
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  },
+
+  "containerEnv": {
+    // On macOS, Testcontainers must reach its containers via the host, not localhost.
+    "TESTCONTAINERS_HOST_OVERRIDE": "host.docker.internal"
+  },
+
+  "remoteUser": "vscode",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "vscjava.vscode-java-pack",
+        "vmware.vscode-boot-dev-pack",
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "mtxr.sqltools",
+        "mtxr.sqltools-driver-pg"
+      ]
+    }
+  }
+}
