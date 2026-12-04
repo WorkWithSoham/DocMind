@@ -27,10 +27,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.transaction.support.TransactionOperations;
 
 import dev.docmind.api.domain.Document;
+import dev.docmind.api.domain.DocumentCreated;
 import dev.docmind.api.domain.DocumentRepository;
 import dev.docmind.api.domain.DocumentStatus;
 import dev.docmind.api.service.DocumentUploadService.UploadResult;
@@ -55,12 +58,18 @@ class DocumentUploadServiceTests {
 
 	DocumentRepository repository;
 
+	ApplicationEventPublisher events;
+
 	DocumentUploadService service;
 
 	@BeforeEach
 	void setUp() throws IOException {
 		repository = mock(DocumentRepository.class);
-		service = new DocumentUploadService(new LocalDiskFileStorage(root), repository);
+		events = mock(ApplicationEventPublisher.class);
+		// Runs the callback without a real transaction; commit timing is covered by the
+		// integration test (DocumentUploadFlowTests).
+		service = new DocumentUploadService(new LocalDiskFileStorage(root), repository,
+				TransactionOperations.withoutTransaction(), events);
 	}
 
 	private static InputStream bytes(String s) {
@@ -96,6 +105,7 @@ class DocumentUploadServiceTests {
 		Path stored = Path.of(URI.create(doc.getStorageUri()));
 		assertThat(stored.getFileName()).hasToString(doc.getId() + ".pdf");
 		assertThat(Files.readString(stored)).isEqualTo(HELLO);
+		verify(events).publishEvent(DocumentCreated.of(doc));
 	}
 
 	@Test
@@ -108,6 +118,7 @@ class DocumentUploadServiceTests {
 		assertThat(result.created()).isFalse();
 		assertThat(result.document()).isSameAs(existing);
 		verify(repository, never()).saveAndFlush(any());
+		verifyNoInteractions(events);
 		assertStorageEmpty();
 	}
 
@@ -122,6 +133,7 @@ class DocumentUploadServiceTests {
 
 		assertThat(result.created()).isFalse();
 		assertThat(result.document()).isSameAs(winner);
+		verifyNoInteractions(events);
 		assertStorageEmpty();
 	}
 
@@ -142,6 +154,7 @@ class DocumentUploadServiceTests {
 
 		assertThatThrownBy(() -> service.upload("report.pdf", PDF, bytes(HELLO)))
 			.isInstanceOf(QueryTimeoutException.class);
+		verifyNoInteractions(events);
 		assertStorageEmpty();
 	}
 

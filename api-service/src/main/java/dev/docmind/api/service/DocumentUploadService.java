@@ -14,13 +14,16 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.util.InvalidMimeTypeException;
 import org.springframework.util.MimeType;
 import org.springframework.util.MimeTypeUtils;
 
 import dev.docmind.api.domain.Document;
+import dev.docmind.api.domain.DocumentCreated;
 import dev.docmind.api.domain.DocumentRepository;
 import dev.docmind.api.storage.FileStorage;
 import dev.docmind.api.storage.FileStorage.StoredFile;
@@ -38,8 +41,8 @@ import dev.docmind.api.storage.FileStorage.StoredFile;
  * orphan is left behind without a row pointing at it.
  *
  * <p><b>No surrounding {@code @Transactional}.</b> A transaction would hold a pooled DB
- * connection for the whole (slow, client-paced) upload. Only the INSERT needs one, and
- * {@code saveAndFlush} opens its own.
+ * connection for the whole (slow, client-paced) upload. Only the INSERT and the
+ * {@link DocumentCreated} event run in one, opened by hand with {@link TransactionOperations}.
  */
 @Service
 public class DocumentUploadService {
@@ -58,9 +61,16 @@ public class DocumentUploadService {
 
 	private final DocumentRepository repository;
 
-	public DocumentUploadService(FileStorage storage, DocumentRepository repository) {
+	private final TransactionOperations transactions;
+
+	private final ApplicationEventPublisher events;
+
+	public DocumentUploadService(FileStorage storage, DocumentRepository repository,
+			TransactionOperations transactions, ApplicationEventPublisher events) {
 		this.storage = storage;
 		this.repository = repository;
+		this.transactions = transactions;
+		this.events = events;
 	}
 
 	/**
@@ -105,8 +115,15 @@ public class DocumentUploadService {
 				return new UploadResult(existing.get(), false);
 			}
 
-			Document saved = repository.saveAndFlush(new Document(id, sanitizeFilename(originalFilename),
-					mimeType, stored.sizeBytes(), sha256, stored.uri().toString()));
+			Document document = new Document(id, sanitizeFilename(originalFilename), mimeType,
+					stored.sizeBytes(), sha256, stored.uri().toString());
+			// The event must be raised INSIDE a transaction: an AFTER_COMMIT listener only fires
+			// for events published while one is active, and otherwise drops them silently.
+			Document saved = transactions.execute(tx -> {
+				Document inserted = repository.saveAndFlush(document);
+				events.publishEvent(DocumentCreated.of(inserted));
+				return inserted;
+			});
 			log.info("Stored new document {} ({} bytes, sha256 {})", id, stored.sizeBytes(), sha256);
 			return new UploadResult(saved, true);
 		}

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WorkWithSoham/DocMind/docs/events/document.uploaded.json",
+  "title": "document.uploaded",
+  "description": "Published by api-service after a NEW document's row is committed (never for a duplicate upload). Consumed by ingestion-worker. Transport: RabbitMQ topic exchange 'docmind.events', routing key 'document.uploaded', persistent, content_type application/json, AMQP message_id = event_id. Delivery is at-least-once: consumers must be idempotent (dedupe on document_id, not event_id, since a re-published event for the same document must not ingest twice).",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["event_id", "document_id", "storage_uri", "content_type", "sha256", "occurred_at"],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique per publish. For tracing and log correlation."
+    },
+    "document_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Primary key of documents; the idempotency key for ingestion."
+    },
+    "storage_uri": {
+      "type": "string",
+      "format": "uri",
+      "description": "Where the bytes live: file:///data/files/<document_id>.<ext> today, s3://... later."
+    },
+    "content_type": {
+      "type": "string",
+      "description": "Normalized MIME type (no parameters), e.g. application/pdf. Tells the worker which parser to use."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Hex SHA-256 of the stored bytes; lets the worker verify the file it reads."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 instant the document was created."
+    }
+  },
+  "additionalPropertiesNote": "additionalProperties is true on purpose: producers may add fields without breaking consumers (additive evolution). Removing or renaming a field is a breaking change and needs a new event name or version.",
+  "examples": [
+    {
+      "event_id": "6f1c2a7e-8d4b-4f0e-9a51-3c2d7b9e0f11",
+      "document_id": "035653a3-7eff-4c2c-b9c1-216fcd2f0419",
+      "storage_uri": "file:///data/files/035653a3-7eff-4c2c-b9c1-216fcd2f0419.pdf",
+      "content_type": "application/pdf",
+      "sha256": "cfa3181c1ee36e8bce5e39f84959f4558ea7ba32c0e4539a8ab3c8ce8c716ec6",
+      "occurred_at": "2026-12-04T03:17:26.579922Z"
+    }
+  ]
+}
