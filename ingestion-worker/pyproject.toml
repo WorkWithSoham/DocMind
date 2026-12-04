@@ -1,0 +1,40 @@
+[project]
+name = "ingestion-worker"
+version = "0.1.0"
+description = "Consumes document.uploaded events and turns uploaded files into embedded, searchable chunks."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pika>=1.3",
+    "pydantic>=2.12",
+    "pydantic-settings>=2.11",
+]
+
+[project.scripts]
+ingestion-worker = "ingestion_worker.__main__:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.14",
+]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/W/F: pycodestyle + pyflakes; I: import order; UP: modern syntax; B: likely bugs;
+# SIM: simplifications; ANN: type hints everywhere (the project convention).
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
+ignore = ["ANN401"] # Any is sometimes the honest type (e.g. the Lambda context object)
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"] # test functions don't need return annotations
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"

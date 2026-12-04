@@ -1,0 +1,35 @@
+"""Worker configuration, read from environment variables (the project rule: no config in code)."""
+
+from functools import lru_cache
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """All settings in one validated object, so a missing or malformed variable fails at
+    startup with a clear message instead of deep inside the first message handled.
+
+    Field names map to upper-case env vars: ``rabbitmq_user`` reads ``RABBITMQ_USER``.
+    """
+
+    model_config = SettingsConfigDict(env_file=None, extra="ignore")
+
+    rabbitmq_host: str = "rabbitmq"
+    rabbitmq_port: int = 5672
+    rabbitmq_user: str
+    rabbitmq_password: SecretStr  # SecretStr: never printed in logs or reprs
+
+    # Topology. The exchange is shared with api-service; the queue belongs to this worker.
+    events_exchange: str = "docmind.events"
+    document_uploaded_routing_key: str = "document.uploaded"
+    ingestion_queue: str = "ingestion.document-uploaded"
+
+    log_level: str = "INFO"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Builds settings once per process. A function, not a module-level global, so tests can
+    construct ``Settings(...)`` directly and nothing reads the environment at import time."""
+    return Settings()  # type: ignore[call-arg]  # required fields come from the environment
