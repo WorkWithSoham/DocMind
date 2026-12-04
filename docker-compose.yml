@@ -58,3 +58,6 @@ services:
 volumes:
   pgdata:
   rabbitmq-data:
+  # Uploaded files (the local S3 stand-in). Shared by api-service (writes) and
+  # ingestion-worker (reads) once they are added; the dev container mounts it too.
+  docmind-files:

@@ -10,6 +10,7 @@ services:
       - .:/workspace:cached
       - m2-cache:/home/vscode/.m2 # Maven downloads survive rebuilds
       - uv-cache:/home/vscode/.cache/uv # Python package cache survives rebuilds
+      - docmind-files:/data/files # uploaded files (FILE_STORAGE_PATH); volume defined in ../docker-compose.yml
     env_file: .env
     extra_hosts:
       - "host.docker.internal:host-gateway" # reach LM Studio running on the Mac

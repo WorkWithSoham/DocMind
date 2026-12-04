@@ -12,6 +12,7 @@ RUN rm -f /etc/apt/sources.list.d/yarn.list \
 # Pinned uv (Python package/project manager)
 COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /uvx /usr/local/bin/
 
-# Pre-create cache dirs so the named volumes mount with vscode ownership
-RUN mkdir -p /home/vscode/.m2 /home/vscode/.cache/uv \
-    && chown -R vscode:vscode /home/vscode/.m2 /home/vscode/.cache
+# Pre-create mount points so the named volumes mount with vscode ownership
+# (a new, empty named volume copies the ownership of the directory it mounts over)
+RUN mkdir -p /home/vscode/.m2 /home/vscode/.cache/uv /data/files \
+    && chown -R vscode:vscode /home/vscode/.m2 /home/vscode/.cache /data/files
