@@ -1,6 +1,7 @@
 """Worker configuration, read from environment variables (the project rule: no config in code)."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,9 @@ class Settings(BaseSettings):
     events_exchange: str = "docmind.events"
     document_uploaded_routing_key: str = "document.uploaded"
     ingestion_queue: str = "ingestion.document-uploaded"
+
+    # Shared volume with api-service (local S3 stand-in). Only files directly inside it are read.
+    file_storage_path: Path = Path("/data/files")
 
     log_level: str = "INFO"
 

@@ -9,12 +9,18 @@ import logging
 from typing import Any
 
 from ingestion_worker.events import DocumentUploaded
+from ingestion_worker.parse import parse
+from ingestion_worker.settings import Settings, get_settings
+from ingestion_worker.storage import resolve_local_file
 
 log = logging.getLogger(__name__)
 
 
 def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """Processes one ``document.uploaded`` event.
+
+    Kept to validation plus a call into :func:`ingest`, so the pipeline itself can be tested
+    with explicit settings and a typed event, without going through env vars.
 
     Args:
         event: the decoded JSON payload of the message.
@@ -24,8 +30,8 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
         A small summary, as a Lambda would return, useful in logs and tests.
 
     Raises:
-        pydantic.ValidationError: the event does not match the contract. Retrying cannot fix
-            that, so the consumer treats it as a poison message.
+        pydantic.ValidationError: the event does not match the contract (a poison message).
+        PermanentIngestionError: the file can never be ingested (corrupt, no text, ...).
     """
     uploaded = DocumentUploaded.model_validate(event)
     log.info(
@@ -36,5 +42,14 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
             "queue_lag_s": round(uploaded.age_seconds, 3),
         },
     )
-    # Next steps: parse -> chunk -> embed -> write chunks + status in one transaction.
-    return {"document_id": str(uploaded.document_id), "status": "RECEIVED"}
+    return ingest(uploaded, get_settings())
+
+
+def ingest(uploaded: DocumentUploaded, settings: Settings) -> dict[str, Any]:
+    """The pipeline: locate and verify the file, parse it into pages.
+
+    Next steps extend this: chunk -> embed -> write chunks + status in one transaction.
+    """
+    path = resolve_local_file(uploaded.storage_uri, settings.file_storage_path, uploaded.sha256)
+    pages = parse(path, uploaded.content_type)
+    return {"document_id": str(uploaded.document_id), "status": "PARSED", "pages": len(pages)}

@@ -49,3 +49,15 @@ def test_handler_crash_is_rejected_not_acked(uploaded_event):
 
     channel.basic_reject.assert_called_once_with(TAG, requeue=False)
     channel.basic_ack.assert_not_called()
+
+
+def test_permanent_failure_is_rejected_without_requeue(uploaded_event):
+    from ingestion_worker.errors import PermanentIngestionError
+
+    def corrupt(event, context):
+        raise PermanentIngestionError("no text")
+
+    channel = _deliver(json.dumps(uploaded_event).encode(), corrupt)
+
+    channel.basic_reject.assert_called_once_with(TAG, requeue=False)
+    channel.basic_ack.assert_not_called()

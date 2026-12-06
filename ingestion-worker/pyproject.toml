@@ -4,9 +4,11 @@ version = "0.1.0"
 description = "Consumes document.uploaded events and turns uploaded files into embedded, searchable chunks."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "langchain-core>=1.0",
     "pika>=1.3",
     "pydantic>=2.12",
     "pydantic-settings>=2.11",
+    "pypdf>=6.0",
 ]
 
 [project.scripts]
@@ -14,6 +16,7 @@ ingestion-worker = "ingestion_worker.__main__:main"
 
 [dependency-groups]
 dev = [
+    "fpdf2>=2.8",
     "pytest>=8.4",
     "ruff>=0.14",
 ]

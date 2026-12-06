@@ -17,6 +17,7 @@ from pika.adapters.blocking_connection import BlockingChannel
 from pika.spec import Basic, BasicProperties
 from pydantic import ValidationError
 
+from ingestion_worker.errors import PermanentIngestionError
 from ingestion_worker.handler import handler
 from ingestion_worker.settings import Settings
 
@@ -55,8 +56,8 @@ def on_message(
     """Handles one delivery and settles it exactly once (ack or reject).
 
     - Success: ack, so the broker forgets the message.
-    - Malformed message (bad JSON, contract violation): a "poison message" that would fail
-      forever, so it is rejected without requeue.
+    - Malformed message (bad JSON, contract violation) or PermanentIngestionError (corrupt
+      file, no text): retrying would fail forever, so it is rejected without requeue.
     - Any other error: for now also rejected without requeue, so one failure can't loop
       forever. Week 2 replaces this with retries + backoff and a dead-letter queue, so failed
       messages are kept instead of dropped.
@@ -67,6 +68,10 @@ def on_message(
         result = process(event, None)
     except (json.JSONDecodeError, ValidationError) as exc:
         log.error("Rejecting malformed message", extra=log_extra | {"error": str(exc)})
+        channel.basic_reject(method.delivery_tag, requeue=False)
+        return
+    except PermanentIngestionError as exc:
+        log.error("Permanent ingestion failure", extra=log_extra | {"error": str(exc)})
         channel.basic_reject(method.delivery_tag, requeue=False)
         return
     except Exception:
