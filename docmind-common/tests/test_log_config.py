@@ -1,7 +1,7 @@
 import json
 import logging
 
-from ingestion_worker.log_config import JsonFormatter
+from docmind_common.log_config import JsonFormatter
 
 
 def _format(record: logging.LogRecord) -> dict:

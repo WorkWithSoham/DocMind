@@ -1,7 +1,8 @@
 """``python -m ingestion_worker``: configure logging, load settings, start consuming."""
 
+from docmind_common.log_config import configure_logging
+
 from ingestion_worker.consumer import run
-from ingestion_worker.log_config import configure_logging
 from ingestion_worker.settings import get_settings
 
 
