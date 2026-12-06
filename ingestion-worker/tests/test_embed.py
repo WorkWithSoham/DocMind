@@ -1,9 +1,8 @@
 import pytest
 from langchain_core.documents import Document
-from langchain_core.embeddings import DeterministicFakeEmbedding, Embeddings
-from langchain_openai import OpenAIEmbeddings
+from langchain_core.embeddings import Embeddings
 
-from ingestion_worker.embed import DOCUMENT_PREFIX, embed_chunks, get_embeddings
+from ingestion_worker.embed import DOCUMENT_PREFIX, embed_chunks
 
 
 class RecordingEmbeddings(Embeddings):
@@ -53,18 +52,3 @@ def test_no_chunks_makes_no_calls():
 
     assert embed_chunks([], fake, batch_size=10, expected_dim=8) == []
     assert fake.calls == []
-
-
-def test_factory_builds_lm_studio_client_without_tiktoken_preprocessing(settings):
-    client = get_embeddings(settings)
-
-    assert isinstance(client, OpenAIEmbeddings)
-    assert client.check_embedding_ctx_length is False
-    assert client.openai_api_base == settings.llm_base_url
-
-
-def test_factory_builds_fake_provider_with_configured_dimension(settings):
-    client = get_embeddings(settings.model_copy(update={"llm_provider": "fake"}))
-
-    assert isinstance(client, DeterministicFakeEmbedding)
-    assert len(client.embed_query("x")) == settings.embed_dim

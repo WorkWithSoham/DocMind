@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Consumes document.uploaded events and turns uploaded files into embedded, searchable chunks."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "docmind-common",
     "langchain-core>=1.0",
-    "langchain-openai>=1.0",
     "numpy>=2.0",
     "pgvector>=0.4",
     "pika>=1.3",
@@ -47,3 +47,6 @@ ignore = ["ANN401"] # Any is sometimes the honest type (e.g. the Lambda context 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+
+[tool.uv.sources]
+docmind-common = { path = "../docmind-common", editable = true }

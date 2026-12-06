@@ -2,20 +2,19 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
 
+from docmind_common import ModelSettings
 from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class Settings(ModelSettings):
     """All settings in one validated object, so a missing or malformed variable fails at
     startup with a clear message instead of deep inside the first message handled.
 
     Field names map to upper-case env vars: ``rabbitmq_user`` reads ``RABBITMQ_USER``.
+    Model settings (``LLM_PROVIDER``, ``EMBED_MODEL``, ``EMBED_DIM``, ...) are inherited
+    from docmind-common, so rag-service reads them identically.
     """
-
-    model_config = SettingsConfigDict(env_file=None, extra="ignore")
 
     rabbitmq_host: str = "rabbitmq"
     rabbitmq_port: int = 5672
@@ -37,13 +36,6 @@ class Settings(BaseSettings):
     # Shared volume with api-service (local S3 stand-in). Only files directly inside it are read.
     file_storage_path: Path = Path("/data/files")
 
-    # Model provider. "lmstudio": the OpenAI-compatible server on the Mac. "fake": deterministic
-    # vectors with no server, for running the pipeline in tests/CI without LM Studio.
-    llm_provider: Literal["lmstudio", "fake"] = "lmstudio"
-    llm_base_url: str = "http://host.docker.internal:1234/v1"
-    embed_model: str = "text-embedding-nomic-embed-text-v1.5"
-    # Must equal the chunks.embedding column's vector(768); checked on every batch.
-    embed_dim: int = 768
     # Chunks per embeddings request: bounds request size, and gives progress logs on big files.
     embed_batch_size: int = 32
 

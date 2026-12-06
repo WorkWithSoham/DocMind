@@ -116,6 +116,33 @@ wheels = [
 ]
 
 [[package]]
+name = "docmind-common"
+version = "0.1.0"
+source = { editable = "../docmind-common" }
+dependencies = [
+    { name = "langchain-core" },
+    { name = "langchain-openai" },
+    { name = "numpy" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "langchain-core", specifier = ">=1.0" },
+    { name = "langchain-openai", specifier = ">=1.0" },
+    { name = "numpy", specifier = ">=2.0" },
+    { name = "pydantic", specifier = ">=2.12" },
+    { name = "pydantic-settings", specifier = ">=2.11" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.4" },
+    { name = "ruff", specifier = ">=0.14" },
+]
+
+[[package]]
 name = "filelock"
 version = "4.3.3"
 source = { registry = "https://pypi.org/simple" }
@@ -290,8 +317,8 @@ name = "ingestion-worker"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "docmind-common" },
     { name = "langchain-core" },
-    { name = "langchain-openai" },
     { name = "numpy" },
     { name = "pgvector" },
     { name = "pika" },
@@ -312,8 +339,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "docmind-common", editable = "../docmind-common" },
     { name = "langchain-core", specifier = ">=1.0" },
-    { name = "langchain-openai", specifier = ">=1.0" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pgvector", specifier = ">=0.4" },
     { name = "pika", specifier = ">=1.3" },
