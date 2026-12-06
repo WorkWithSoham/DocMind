@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException
 
 from rag_service.api import ModelUnavailableError, router
 from rag_service.chat import get_chat_model
+from rag_service.correlation import CorrelationIdMiddleware
 from rag_service.db import create_pool
 from rag_service.retriever import PgRetriever
 from rag_service.settings import Settings, get_settings
@@ -61,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.retriever_factory = make_retriever
     app.state.chat_model = get_chat_model(settings)
     app.include_router(router)
+    app.add_middleware(CorrelationIdMiddleware)
     _register_error_handlers(app)
 
     @app.get("/healthz", tags=["ops"])

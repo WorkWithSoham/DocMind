@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -134,7 +135,38 @@ class DocumentControllerTests {
 
 		mvc.perform(get("/api/v1/documents/{id}", id))
 			.andExpect(status().isNotFound())
-			.andExpect(jsonPath("$.code").value("DOCUMENT_NOT_FOUND"));
+			.andExpect(jsonPath("$.code").value("DOCUMENT_NOT_FOUND"))
+			// Every error carries the same id the response header does.
+			.andExpect(header().exists(CorrelationId.HEADER))
+			.andExpect(jsonPath("$.correlation_id").isNotEmpty());
+	}
+
+	@Test
+	void malformedIdReturns400() throws Exception {
+		mvc.perform(get("/api/v1/documents/not-a-uuid"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+	}
+
+	@Test
+	void springWebErrorsKeepTheirStatusInOurErrorFormat() throws Exception {
+		mvc.perform(delete("/api/v1/documents/{id}", UUID.randomUUID()))
+			.andExpect(status().isMethodNotAllowed())
+			.andExpect(jsonPath("$.code").value("HTTP_405"));
+		mvc.perform(get("/api/v1/nothing-here"))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("HTTP_404"));
+	}
+
+	@Test
+	void unexpectedFailureIs500WithoutInternals() throws Exception {
+		UUID id = UUID.randomUUID();
+		when(queries.get(id)).thenThrow(new IllegalStateException("secret internal detail"));
+
+		mvc.perform(get("/api/v1/documents/{id}", id))
+			.andExpect(status().isInternalServerError())
+			.andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+			.andExpect(jsonPath("$.message").value("Unexpected error"));
 	}
 
 }
