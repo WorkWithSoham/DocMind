@@ -34,5 +34,7 @@ def configure_logging(level: str = "INFO") -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=level, handlers=[handler], force=True)
-    # pika is chatty at INFO (every connection step); keep its warnings only.
-    logging.getLogger("pika").setLevel(logging.WARNING)
+    # Libraries that are chatty at INFO (pika: every connection step; httpx: every embeddings
+    # request). Keep their warnings only; our own logs already say what happened.
+    for noisy in ("pika", "httpx"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)

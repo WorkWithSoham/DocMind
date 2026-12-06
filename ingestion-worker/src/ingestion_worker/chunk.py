@@ -1,14 +1,19 @@
 """Splits page Documents into overlapping, token-sized chunks: the units that get embedded
 and retrieved.
 
-✍️ This module is yours to write (see docs/PLAN.md). The interface, the contract below and
-tests/test_chunk.py are fixed; replace the ``NotImplementedError`` with your implementation
-and run ``uv run pytest tests/test_chunk.py`` until it is green.
+The contract is in :func:`chunk_pages`'s docstring and is pinned by tests/test_chunk.py.
 """
+
+import bisect
 
 from langchain_core.documents import Document
 
-from ingestion_worker.tokens import load_tokenizer  # noqa: F401  (you will need it)
+from ingestion_worker.tokens import load_tokenizer
+
+# Joins pages into one text. Whitespace produces no tokens, so the separator never ends up
+# inside a token; it only keeps the last word of one page from fusing with the first word
+# of the next ("end" + "Start" must not become "endStart").
+PAGE_SEPARATOR = "\n\n"
 
 
 def chunk_pages(pages: list[Document], chunk_size: int, chunk_overlap: int) -> list[Document]:
@@ -41,23 +46,10 @@ def chunk_pages(pages: list[Document], chunk_size: int, chunk_overlap: int) -> l
     - Raise ``ValueError`` unless ``chunk_size > 0`` and ``0 <= chunk_overlap < chunk_size``
       (with overlap >= size the window would never advance).
 
-    Hints, in the order you will probably need them:
-
-    1. ``load_tokenizer().encode(text, add_special_tokens=False)`` returns an Encoding with
-       ``.ids`` and ``.offsets``. ``offsets[i]`` is the ``(start, end)`` character span of
-       token i in ``text``, in the original casing, even though the tokenizer lowercases.
-       So ``text[offsets[i][0]:offsets[j][1]]`` is the original text of tokens i..j. That is
-       how you get case-preserving chunk text without ``decode()``, which would lowercase.
-    2. Simplest way to build one stream: join the page texts with a separator such as
-       ``"\\n\\n"`` (whitespace yields no tokens), remembering the character offset where each
-       page starts. Encode the joined text once.
-    3. Mapping a token to its page: the page whose start offset is the last one <= the
-       token's start character. ``bisect.bisect_right`` on the list of page start offsets
-       finds it in O(log pages).
-    4. The window loop is a few lines: ``start = 0``, take ``[start, min(start + size,
-       total))``, emit, stop if the end reached ``total``, else ``start += size - overlap``.
-       Draw it on paper for total=10, size=6, overlap=2 first: you should get [0,6) and
-       [4,10), and nothing else.
+    How it works: join the pages into one string, remembering where each page starts;
+    tokenize it once, keeping each token's character span (``offsets``); slide a window over
+    the token list; map each window back to characters to cut its text (so the original
+    casing survives, though the tokenizer lowercases), and back to pages for the citation.
 
     Args:
         pages: page Documents from parse.py.
@@ -67,4 +59,57 @@ def chunk_pages(pages: list[Document], chunk_size: int, chunk_overlap: int) -> l
     Returns:
         Chunk Documents in order, with the metadata above.
     """
-    raise NotImplementedError("chunk_pages is yours to write: see the docstring and tests")
+    if chunk_size <= 0:
+        raise ValueError(f"chunk_size must be positive, got {chunk_size}")
+    if not 0 <= chunk_overlap < chunk_size:
+        # overlap == size would make the step zero: the window would never move.
+        raise ValueError(f"chunk_overlap must be in [0, {chunk_size}), got {chunk_overlap}")
+    if not pages:
+        return []
+
+    text, page_starts = _join_pages(pages)
+    encoding = load_tokenizer().encode(text, add_special_tokens=False)
+    offsets = encoding.offsets  # offsets[i] = (start_char, end_char) of token i in `text`
+    total = len(offsets)
+    if total == 0:
+        return []
+
+    def page_of(token: int) -> int:
+        # The page holding a token is the last page that starts at or before its first char.
+        index = bisect.bisect_right(page_starts, offsets[token][0]) - 1
+        return pages[index].metadata["page"]
+
+    chunks: list[Document] = []
+    step = chunk_size - chunk_overlap
+    start = 0
+    while True:
+        end = min(start + chunk_size, total)  # window is tokens [start, end)
+        chunks.append(
+            Document(
+                page_content=text[offsets[start][0] : offsets[end - 1][1]],
+                metadata={
+                    "chunk_index": len(chunks),
+                    "token_start": start,
+                    "token_count": end - start,
+                    "page_from": page_of(start),
+                    "page_to": page_of(end - 1),
+                },
+            )
+        )
+        if end == total:  # this window reached the last token: anything more is a repeat
+            return chunks
+        start += step
+
+
+def _join_pages(pages: list[Document]) -> tuple[str, list[int]]:
+    """Concatenates page texts and returns the character offset where each page begins.
+
+    The offsets are ascending, which is what lets :func:`bisect.bisect_right` find a
+    token's page in O(log pages) instead of scanning every page for every token.
+    """
+    starts: list[int] = []
+    position = 0
+    for page in pages:
+        starts.append(position)
+        position += len(page.page_content) + len(PAGE_SEPARATOR)
+    return PAGE_SEPARATOR.join(p.page_content for p in pages), starts
