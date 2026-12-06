@@ -7,7 +7,9 @@ dependencies = [
     "langchain-core>=1.0",
     "langchain-openai>=1.0",
     "numpy>=2.0",
+    "pgvector>=0.4",
     "pika>=1.3",
+    "psycopg[binary]>=3.2",
     "pydantic>=2.12",
     "pydantic-settings>=2.11",
     "pypdf>=6.0",
@@ -22,6 +24,7 @@ dev = [
     "fpdf2>=2.8",
     "pytest>=8.4",
     "ruff>=0.14",
+    "testcontainers>=4.10",
 ]
 
 [build-system]

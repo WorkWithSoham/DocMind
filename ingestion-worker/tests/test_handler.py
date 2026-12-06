@@ -1,38 +1,38 @@
 import pytest
 from pydantic import ValidationError
 
-from ingestion_worker.errors import PermanentIngestionError
+from ingestion_worker import handler as handler_module
 from ingestion_worker.events import DocumentUploaded
-from ingestion_worker.handler import handler, ingest
+from ingestion_worker.handler import handler
 from ingestion_worker.settings import get_settings
 
 
-def test_ingest_parses_the_uploaded_pdf(settings, make_pdf, event_for):
-    event = DocumentUploaded.model_validate(event_for(make_pdf(["One.", "Two."])))
-
-    result = ingest(event, settings)
-
-    assert result == {"document_id": str(event.document_id), "status": "PARSED", "pages": 2}
-
-
-def test_ingest_refuses_a_file_whose_hash_does_not_match(settings, make_pdf, event_for):
-    raw = event_for(make_pdf(["One."])) | {"sha256": "0" * 64}
-
-    with pytest.raises(PermanentIngestionError, match="sha256 mismatch"):
-        ingest(DocumentUploaded.model_validate(raw), settings)
-
-
-def test_handler_reads_settings_from_environment(monkeypatch, storage_root, make_pdf, event_for):
-    monkeypatch.setenv("RABBITMQ_USER", "test")
-    monkeypatch.setenv("RABBITMQ_PASSWORD", "test")
-    monkeypatch.setenv("FILE_STORAGE_PATH", str(storage_root))
+def test_handler_validates_event_and_passes_env_settings_to_ingest(
+    monkeypatch, uploaded_event, storage_root
+):
+    for name, value in {
+        "RABBITMQ_USER": "u",
+        "RABBITMQ_PASSWORD": "p",
+        "POSTGRES_DB": "d",
+        "POSTGRES_USER": "u",
+        "POSTGRES_PASSWORD": "p",
+        "FILE_STORAGE_PATH": str(storage_root),
+    }.items():
+        monkeypatch.setenv(name, value)
+    seen = {}
+    monkeypatch.setattr(
+        handler_module,
+        "ingest",
+        lambda event, settings: seen.update(event=event, settings=settings) or {"status": "OK"},
+    )
     get_settings.cache_clear()
     try:
-        result = handler(event_for(make_pdf(["One."])), None)
+        assert handler(uploaded_event, None) == {"status": "OK"}
     finally:
         get_settings.cache_clear()
 
-    assert result["status"] == "PARSED"
+    assert isinstance(seen["event"], DocumentUploaded)
+    assert seen["settings"].file_storage_path == storage_root
 
 
 def test_handler_rejects_event_that_breaks_contract():

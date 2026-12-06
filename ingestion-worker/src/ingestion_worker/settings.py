@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     rabbitmq_user: str
     rabbitmq_password: SecretStr  # SecretStr: never printed in logs or reprs
 
+    # Postgres (schema owned by the Flyway migrations in db/migrations).
+    postgres_host: str = "postgres"
+    postgres_port: int = 5432
+    postgres_db: str
+    postgres_user: str
+    postgres_password: SecretStr
+
     # Topology. The exchange is shared with api-service; the queue belongs to this worker.
     events_exchange: str = "docmind.events"
     document_uploaded_routing_key: str = "document.uploaded"
