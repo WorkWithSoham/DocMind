@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +29,16 @@ class Settings(BaseSettings):
 
     # Shared volume with api-service (local S3 stand-in). Only files directly inside it are read.
     file_storage_path: Path = Path("/data/files")
+
+    # Model provider. "lmstudio": the OpenAI-compatible server on the Mac. "fake": deterministic
+    # vectors with no server, for running the pipeline in tests/CI without LM Studio.
+    llm_provider: Literal["lmstudio", "fake"] = "lmstudio"
+    llm_base_url: str = "http://host.docker.internal:1234/v1"
+    embed_model: str = "text-embedding-nomic-embed-text-v1.5"
+    # Must equal the chunks.embedding column's vector(768); checked on every batch.
+    embed_dim: int = 768
+    # Chunks per embeddings request: bounds request size, and gives progress logs on big files.
+    embed_batch_size: int = 32
 
     # Chunking, in embedding-model tokens. Week 2 experiments vary these (200 / 500 / 1000).
     chunk_size: int = 500

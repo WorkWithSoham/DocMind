@@ -5,6 +5,8 @@ description = "Consumes document.uploaded events and turns uploaded files into e
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "langchain-core>=1.0",
+    "langchain-openai>=1.0",
+    "numpy>=2.0",
     "pika>=1.3",
     "pydantic>=2.12",
     "pydantic-settings>=2.11",
