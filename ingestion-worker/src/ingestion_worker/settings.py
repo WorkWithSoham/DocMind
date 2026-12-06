@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # Shared volume with api-service (local S3 stand-in). Only files directly inside it are read.
     file_storage_path: Path = Path("/data/files")
 
+    # Chunking, in embedding-model tokens. Week 2 experiments vary these (200 / 500 / 1000).
+    chunk_size: int = 500
+    chunk_overlap: int = 50
+
     log_level: str = "INFO"
 
 

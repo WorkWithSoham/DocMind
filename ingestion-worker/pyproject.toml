@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.12",
     "pydantic-settings>=2.11",
     "pypdf>=6.0",
+    "tokenizers>=0.22",
 ]
 
 [project.scripts]
