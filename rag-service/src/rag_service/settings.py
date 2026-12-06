@@ -1,0 +1,30 @@
+"""rag-service configuration, from environment variables."""
+
+from functools import lru_cache
+
+from docmind_common import ModelSettings
+from pydantic import SecretStr
+
+
+class Settings(ModelSettings):
+    """Model settings (``LLM_PROVIDER``, ``LLM_MODEL``, ``EMBED_MODEL``, ...) are inherited
+    from docmind-common, so questions are embedded exactly as the worker embeds chunks."""
+
+    postgres_host: str = "postgres"
+    postgres_port: int = 5432
+    postgres_db: str
+    postgres_user: str
+    postgres_password: SecretStr
+
+    # Chunks retrieved per question when the request doesn't say. Week 2 experiments tune it.
+    retrieval_top_k: int = 5
+    # Low temperature: a grounded Q&A answer should be stable, not creative.
+    llm_temperature: float = 0.1
+
+    log_level: str = "INFO"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Read once per process; tests construct ``Settings(...)`` directly instead."""
+    return Settings()  # type: ignore[call-arg]  # required fields come from the environment
