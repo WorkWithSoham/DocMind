@@ -1,0 +1,16 @@
+# Every image builds from the repo root (the Python services need ../docmind-common),
+# so this file decides what reaches the Docker daemon. Allowlist: send nothing by
+# default, then only the service sources. Keeps .env, .git and build output out of images.
+*
+!api-service/
+!docmind-common/
+!rag-service/
+!ingestion-worker/
+
+**/.venv
+**/target
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/tests
+api-service/src/test

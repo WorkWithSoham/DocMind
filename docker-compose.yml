@@ -1,7 +1,9 @@
-# DocMind stack.
-# Infra only for now; the app services (api-service, rag-service, ingestion-worker)
-# are added here as they get built, so `docker compose up` runs the whole system.
-# The dev container is layered on top via .devcontainer/compose.dev.yml.
+# DocMind stack: `docker compose up --build` runs the whole system.
+# LM Studio is the one piece outside it: it runs natively on the Mac (GPU) and the
+# containers reach it at host.docker.internal:1234.
+# The dev container is layered on top via .devcontainer/compose.dev.yml; its
+# runServices list starts only the infra, so app processes you run by hand from the dev
+# container never compete with these containers for the same queue.
 
 name: docmind
 
@@ -55,9 +57,76 @@ services:
       timeout: 5s
       retries: 10
 
+  # --- Application services -------------------------------------------------------
+  # All three build from the repo root (the Python ones need docmind-common) and read the
+  # same .env as the dev container; `environment:` only pins container-network values.
+
+  api-service:
+    build:
+      context: .
+      dockerfile: api-service/Dockerfile
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      RABBITMQ_HOST: rabbitmq
+      RAG_SERVICE_URL: http://rag-service:8000
+      FILE_STORAGE_PATH: /data/files
+    volumes:
+      - docmind-files:/data/files # writes uploads
+    ports:
+      - "127.0.0.1:8080:8080" # the public API: http://localhost:8080/swagger-ui
+    restart: on-failure
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  rag-service:
+    build:
+      context: .
+      dockerfile: rag-service/Dockerfile
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # LM Studio on the Mac (needed on Linux hosts)
+    ports:
+      - "127.0.0.1:8000:8000" # internal service, published only for its /docs while learning
+    restart: on-failure
+    healthcheck:
+      # The slim image has no curl; Python's stdlib does the job. /healthz checks the DB.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+
+  ingestion-worker:
+    build:
+      context: .
+      dockerfile: ingestion-worker/Dockerfile
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      RABBITMQ_HOST: rabbitmq
+      FILE_STORAGE_PATH: /data/files
+    volumes:
+      - docmind-files:/data/files:ro # only reads uploads: least privilege
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: on-failure
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
 volumes:
   pgdata:
   rabbitmq-data:
   # Uploaded files (the local S3 stand-in). Shared by api-service (writes) and
-  # ingestion-worker (reads) once they are added; the dev container mounts it too.
+  # ingestion-worker (reads); the dev container mounts it too.
   docmind-files:
