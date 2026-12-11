@@ -74,3 +74,31 @@ def test_failing_message_is_retried_after_its_delay_then_dead_lettered(
     _, props, _ = get(channel, policy.dead_letter_queue)
     assert props.headers["x-docmind-reason"] == "retries-exhausted"
     assert attempts == [1, 2]
+
+
+def test_replay_moves_dlq_messages_back_with_a_fresh_attempt_count(channel, topology):
+    from ingestion_worker.replay_dlq import replay
+
+    settings, policy = topology
+    for n in range(2):
+        channel.basic_publish(
+            exchange="",
+            routing_key=policy.dead_letter_queue,
+            body=b'{"n": %d}' % n,
+            properties=pika.BasicProperties(
+                message_id=f"m-{n}",
+                headers={ATTEMPT_HEADER: 2, "x-docmind-reason": "retries-exhausted", "x": "kept"},
+            ),
+        )
+
+    listed = replay(channel, settings, limit=None, dry_run=True)
+    assert [m["message_id"] for m in listed] == ["m-0", "m-1"]
+    channel.basic_recover(requeue=True)  # a dry run acks nothing: hand them back
+
+    replayed = replay(channel, settings, limit=1, dry_run=False)
+
+    assert [m["message_id"] for m in replayed] == ["m-0"]
+    _, props, body = get(channel, "t.ingest")
+    assert (props.message_id, body) == ("m-0", b'{"n": 0}')
+    assert props.headers == {"x": "kept"}  # failure headers gone, attempt count reset
+    assert get(channel, policy.dead_letter_queue)[1].message_id == "m-1"  # the rest wait
