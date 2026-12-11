@@ -1,6 +1,7 @@
 """rag-service configuration, from environment variables."""
 
 from functools import lru_cache
+from typing import Literal
 
 from docmind_common import ModelSettings
 from pydantic import SecretStr
@@ -18,6 +19,11 @@ class Settings(ModelSettings):
 
     # Chunks retrieved per question when the request doesn't say. Week 2 experiments tune it.
     retrieval_top_k: int = 5
+    # vector = embeddings only; hybrid = embeddings + full-text, fused with RRF.
+    retrieval_mode: Literal["vector", "hybrid"] = "vector"
+    # Hybrid: how deep each list goes before fusion, and how keyword terms combine.
+    retrieval_candidates: int = 20
+    keyword_match: Literal["any", "all"] = "any"
     # Low temperature: a grounded Q&A answer should be stable, not creative.
     llm_temperature: float = 0.1
     # Optional sampling seed. With temperature 0 it makes runs repeatable (as far as the

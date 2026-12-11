@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from langchain_core.retrievers import BaseRetriever
 from psycopg_pool import PoolTimeout
 from starlette.exceptions import HTTPException
 
@@ -19,7 +20,7 @@ from rag_service.api import ModelUnavailableError, router
 from rag_service.chat import get_chat_model
 from rag_service.correlation import CorrelationIdMiddleware
 from rag_service.db import create_pool
-from rag_service.retriever import PgRetriever
+from rag_service.retriever import HybridPgRetriever, PgRetriever
 from rag_service.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
@@ -34,14 +35,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     pool = create_pool(settings)
     embeddings = get_embeddings(settings)
 
-    def make_retriever(k: int | None, document_ids: Sequence[UUID] | None) -> PgRetriever:
+    def make_retriever(k: int | None, document_ids: Sequence[UUID] | None) -> BaseRetriever:
         # Cheap: a retriever is just a config object around the shared pool and client.
-        return PgRetriever(
-            pool=pool,
-            embeddings=embeddings,
-            k=k or settings.retrieval_top_k,
-            document_ids=document_ids,
-        )
+        common = {
+            "pool": pool,
+            "embeddings": embeddings,
+            "k": k or settings.retrieval_top_k,
+            "document_ids": document_ids,
+        }
+        if settings.retrieval_mode == "hybrid":
+            return HybridPgRetriever(
+                **common,
+                candidates=settings.retrieval_candidates,
+                keyword_match=settings.keyword_match,
+            )
+        return PgRetriever(**common)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
