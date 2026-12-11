@@ -15,6 +15,7 @@ from langchain_core.embeddings import Embeddings
 
 from ingestion_worker import repo
 from ingestion_worker.chunk import chunk_pages
+from ingestion_worker.delivery import Delivery
 from ingestion_worker.embed import embed_chunks, get_embeddings
 from ingestion_worker.errors import PermanentIngestionError
 from ingestion_worker.events import DocumentUploaded
@@ -35,7 +36,8 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
 
     Args:
         event: the decoded JSON payload of the message.
-        context: runtime context (Lambda passes one; locally it is unused).
+        context: a :class:`Delivery` from the queue consumer (attempt number); anything else
+            (Lambda's own context object, None) means a single attempt.
 
     Returns:
         A small summary, as a Lambda would return, useful in logs and tests.
@@ -53,13 +55,15 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
             "queue_lag_s": round(uploaded.age_seconds, 3),
         },
     )
-    return ingest(uploaded, get_settings())
+    delivery = context if isinstance(context, Delivery) else Delivery()
+    return ingest(uploaded, get_settings(), delivery=delivery)
 
 
 def ingest(
     uploaded: DocumentUploaded,
     settings: Settings,
     *,
+    delivery: Delivery = Delivery(),  # noqa: B008  (frozen dataclass: safe as a default)
     chunker: Chunker = chunk_pages,
     embeddings: Embeddings | None = None,
     connect: Callable[[Settings], psycopg.Connection] = repo.connect,
@@ -67,8 +71,9 @@ def ingest(
     """The pipeline: claim -> verify file -> parse -> chunk -> embed -> write, idempotently.
 
     Two short transactions bracket the slow work (claim, then write), so no lock is held
-    while embedding. Any failure after the claim marks the document FAILED with the error,
-    then re-raises so the consumer can settle the message.
+    while embedding. Any failure after the claim is recorded with its error, as FAILED when
+    it is final (a permanent error, or the last delivery attempt) and RETRYING otherwise,
+    then re-raised so the consumer can settle the message.
 
     The keyword arguments exist for tests (a stand-in chunker, fake embeddings); production
     uses the defaults.
@@ -76,9 +81,9 @@ def ingest(
     doc_id = uploaded.document_id
     log_extra = {"document_id": str(doc_id)}
     with connect(settings) as conn:
-        claim = repo.start_processing(conn, doc_id)
-        if claim.already_indexed:
-            log.info("Already indexed, skipping", extra=log_extra)
+        claim = repo.start_processing(conn, doc_id, uploaded.event_id)
+        if claim.duplicate:
+            log.info("Event already processed, skipping", extra=log_extra)
             return {"document_id": str(doc_id), "status": "SKIPPED"}
         try:
             path = resolve_local_file(
@@ -94,9 +99,13 @@ def ingest(
                 batch_size=settings.embed_batch_size,
                 expected_dim=settings.embed_dim,
             )
-            repo.replace_chunks(conn, doc_id, _to_rows(chunks, vectors), claim.attempt)
+            rows = _to_rows(chunks, vectors)
+            if not repo.replace_chunks(conn, doc_id, uploaded.event_id, rows, claim.attempt):
+                log.info("Event processed concurrently, skipping", extra=log_extra)
+                return {"document_id": str(doc_id), "status": "SKIPPED"}
         except Exception as exc:
-            _mark_failed_quietly(conn, uploaded, claim.attempt, exc)
+            final = isinstance(exc, PermanentIngestionError) or delivery.is_last
+            _mark_failed_quietly(conn, uploaded, claim.attempt, exc, final=final)
             raise
     log.info("Indexed", extra=log_extra | {"chunks": len(chunks), "attempt": claim.attempt})
     return {
@@ -123,12 +132,19 @@ def _to_rows(chunks: list[Document], vectors: list[list[float]]) -> list[repo.Ch
 
 
 def _mark_failed_quietly(
-    conn: psycopg.Connection, uploaded: DocumentUploaded, attempt: int, exc: Exception
+    conn: psycopg.Connection,
+    uploaded: DocumentUploaded,
+    attempt: int,
+    exc: Exception,
+    *,
+    final: bool,
 ) -> None:
     """Best effort: if recording the failure itself fails (e.g. the database is down), log
     that and let the ORIGINAL error propagate, since it is the one worth seeing."""
     try:
-        repo.mark_failed(conn, uploaded.document_id, attempt, f"{type(exc).__name__}: {exc}")
+        repo.mark_failed(
+            conn, uploaded.document_id, attempt, f"{type(exc).__name__}: {exc}", final=final
+        )
     except Exception:
         log.exception(
             "Could not record FAILED status", extra={"document_id": str(uploaded.document_id)}

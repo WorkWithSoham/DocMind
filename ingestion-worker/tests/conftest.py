@@ -62,10 +62,15 @@ def sha256_of(path: Path) -> str:
 
 @pytest.fixture
 def event_for(uploaded_event: dict) -> Callable[[Path], dict]:
-    """A contract-valid event pointing at a real file, with its real hash."""
+    """A contract-valid event pointing at a real file, with its real hash. Each call gets a
+    fresh event_id, as every real upload does: processed_events outlives a single test."""
 
     def _event(path: Path) -> dict:
-        return uploaded_event | {"storage_uri": path.as_uri(), "sha256": sha256_of(path)}
+        return uploaded_event | {
+            "event_id": str(uuid4()),
+            "storage_uri": path.as_uri(),
+            "sha256": sha256_of(path),
+        }
 
     return _event
 
