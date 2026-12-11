@@ -20,6 +20,7 @@ from rag_service.api import ModelUnavailableError, router
 from rag_service.chat import get_chat_model
 from rag_service.correlation import CorrelationIdMiddleware
 from rag_service.db import create_pool
+from rag_service.rerank import CrossEncoderScorer, RerankingRetriever
 from rag_service.retriever import HybridPgRetriever, PgRetriever
 from rag_service.settings import Settings, get_settings
 
@@ -35,21 +36,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     pool = create_pool(settings)
     embeddings = get_embeddings(settings)
 
+    # Loaded once (seconds), shared by every request.
+    scorer = (
+        CrossEncoderScorer(settings.reranker_model, settings.reranker_cache_dir)
+        if settings.reranker == "cross-encoder"
+        else None
+    )
+
     def make_retriever(k: int | None, document_ids: Sequence[UUID] | None) -> BaseRetriever:
         # Cheap: a retriever is just a config object around the shared pool and client.
+        final_k = k or settings.retrieval_top_k
         common = {
             "pool": pool,
             "embeddings": embeddings,
-            "k": k or settings.retrieval_top_k,
+            # With a reranker, retrieval fetches a longer shortlist for it to reorder.
+            "k": max(settings.rerank_candidates, final_k) if scorer else final_k,
             "document_ids": document_ids,
         }
+        base: BaseRetriever
         if settings.retrieval_mode == "hybrid":
-            return HybridPgRetriever(
+            base = HybridPgRetriever(
                 **common,
                 candidates=settings.retrieval_candidates,
                 keyword_match=settings.keyword_match,
             )
-        return PgRetriever(**common)
+        else:
+            base = PgRetriever(**common)
+        return RerankingRetriever(base=base, scorer=scorer, k=final_k) if scorer else base
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

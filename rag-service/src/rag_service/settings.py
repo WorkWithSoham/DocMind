@@ -24,6 +24,13 @@ class Settings(ModelSettings):
     # Hybrid: how deep each list goes before fusion, and how keyword terms combine.
     retrieval_candidates: int = 20
     keyword_match: Literal["any", "all"] = "any"
+    # Optional cross-encoder reranking of the top `rerank_candidates` (cut-list item: off
+    # unless the eval shows it pays for its latency).
+    reranker: Literal["none", "cross-encoder"] = "none"
+    rerank_candidates: int = 20
+    reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    # Where model files live; the image bakes them in here, so nothing downloads at runtime.
+    reranker_cache_dir: str | None = None
     # Low temperature: a grounded Q&A answer should be stable, not creative.
     llm_temperature: float = 0.1
     # Optional sampling seed. With temperature 0 it makes runs repeatable (as far as the

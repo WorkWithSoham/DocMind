@@ -22,12 +22,19 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY rag-service/src src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable
+# Bake the reranker model (~90 MB, ONNX) into the image: a container must not depend on a
+# model hub being reachable at startup, and every replica gets identical weights.
+RUN /app/.venv/bin/python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder; \
+TextCrossEncoder('Xenova/ms-marco-MiniLM-L-6-v2', cache_dir='/app/models')"
 
 FROM python:3.12-slim-bookworm
 # Non-root, uid 1000 like every DocMind container (see api-service/Dockerfile).
 RUN groupadd --gid 1000 app && useradd --uid 1000 --gid app --no-create-home app
 COPY --from=build /app/.venv /app/.venv
-ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
+COPY --from=build /app/models /app/models
+# HF_HUB_OFFLINE: use the baked files, never try the network.
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 \
+    RERANKER_CACHE_DIR=/app/models HF_HUB_OFFLINE=1
 USER app
 EXPOSE 8000
 CMD ["python", "-m", "rag_service"]
