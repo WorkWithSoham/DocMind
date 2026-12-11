@@ -1,4 +1,4 @@
-"""Retrieval metrics. ✍️ Yours to implement: tests/test_metrics.py is the spec.
+"""Retrieval metrics. tests/test_metrics.py is the spec.
 
 The vocabulary:
 
@@ -43,12 +43,18 @@ class QuestionResult:
 
 def is_relevant(chunk: RetrievedChunk, gold: GoldItem) -> bool:
     """True if the chunk is from the gold document and covers at least one gold page."""
-    raise NotImplementedError
+    if not gold.answerable or chunk.doc != gold.doc:
+        return False
+    # Inclusive range check: a chunk cut from pages 3-5 holds text from page 4 as well.
+    return any(chunk.page_from <= page <= chunk.page_to for page in gold.pages)
 
 
 def first_relevant_rank(retrieved: Sequence[RetrievedChunk], gold: GoldItem) -> int | None:
     """1-based rank of the first relevant chunk, or None if no chunk is relevant."""
-    raise NotImplementedError
+    for rank, chunk in enumerate(retrieved, start=1):
+        if is_relevant(chunk, gold):
+            return rank
+    return None
 
 
 def recall_at_k(results: Sequence[QuestionResult], k: int) -> float:
@@ -58,7 +64,10 @@ def recall_at_k(results: Sequence[QuestionResult], k: int) -> float:
         ValueError: if k < 1, or there are no answerable questions (the metric is undefined;
             returning 0 or 1 would hide that).
     """
-    raise NotImplementedError
+    if k < 1:
+        raise ValueError(f"k must be at least 1, got {k}")
+    ranks = _answerable_ranks(results)
+    return sum(1 for rank in ranks if rank is not None and rank <= k) / len(ranks)
 
 
 def mrr(results: Sequence[QuestionResult]) -> float:
@@ -67,4 +76,14 @@ def mrr(results: Sequence[QuestionResult]) -> float:
     Raises:
         ValueError: if there are no answerable questions.
     """
-    raise NotImplementedError
+    ranks = _answerable_ranks(results)
+    return sum(1 / rank for rank in ranks if rank is not None) / len(ranks)
+
+
+def _answerable_ranks(results: Sequence[QuestionResult]) -> list[int | None]:
+    """Ranks of the answerable questions: the shared core of both metrics. Unanswerable
+    questions are dropped BEFORE averaging, so they can neither inflate nor deflate a score."""
+    ranks = [first_relevant_rank(r.retrieved, r.gold) for r in results if r.gold.answerable]
+    if not ranks:
+        raise ValueError("no answerable questions: the metric is undefined")
+    return ranks
