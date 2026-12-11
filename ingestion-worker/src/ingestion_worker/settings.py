@@ -32,6 +32,10 @@ class Settings(ModelSettings):
     events_exchange: str = "docmind.events"
     document_uploaded_routing_key: str = "document.uploaded"
     ingestion_queue: str = "ingestion.document-uploaded"
+    # Backoff before each retry, in seconds: 3 retries -> at most 4 attempts. A transient
+    # failure (LM Studio restarting, a DB blip) usually clears within seconds to minutes.
+    # Env: RETRY_DELAYS_S='[5, 30, 120]'.
+    retry_delays_s: list[int] = [5, 30, 120]
 
     # Shared volume with api-service (local S3 stand-in). Only files directly inside it are read.
     file_storage_path: Path = Path("/data/files")
