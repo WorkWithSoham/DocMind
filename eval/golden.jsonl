@@ -1,0 +1,3 @@
+{"id": "irs-01", "question": "What is the standard mileage rate for business use of a car in 2025?", "doc": "irs-pub-463", "pages": [1, 20, 34], "answer": "70 cents ($0.70) per mile.", "tags": ["exact-term", "numeric", "multi-page"]}
+{"id": "rfc-01", "question": "If a problem details object leaves out the type member, what value should a client assume?", "doc": "rfc-9457", "pages": [6, 10], "answer": "\"about:blank\".", "tags": ["paraphrase"]}
+{"id": "nist-u1", "question": "What was NIST's budget for developing the AI Risk Management Framework?", "answerable": false, "tags": ["unanswerable", "near-domain"]}

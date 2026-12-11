@@ -1,0 +1,33 @@
+{
+  "_comment": "The eval corpus. Files are downloaded by `python -m docmind_eval.corpus download` into eval/corpus/ (git-ignored) and checked against sha256: the golden set's page numbers are only valid for these exact bytes. If a publisher replaces a file at the same URL (IRS revises Pub 463 yearly), the download fails loudly instead of silently invalidating the labels.",
+  "documents": [
+    {
+      "slug": "rag-paper",
+      "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (Lewis et al., 2020)",
+      "shape": "research paper: dense prose, tables, references",
+      "url": "https://arxiv.org/pdf/2005.11401v4",
+      "sha256": "23e3249e9a1e75418d82efecab0ea8c4d033b89c93742f63208d47ce01f21233"
+    },
+    {
+      "slug": "nist-ai-rmf",
+      "title": "NIST AI Risk Management Framework 1.0 (NIST AI 100-1)",
+      "shape": "framework/policy: definitions, lists, repeated vocabulary",
+      "url": "https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf",
+      "sha256": "7576edb531d9848825814ee88e28b1795d3a84b435b4b797d3670eafdc4a89f1"
+    },
+    {
+      "slug": "irs-pub-463",
+      "title": "IRS Publication 463: Travel, Gift, and Car Expenses",
+      "shape": "rules manual: exact amounts, exceptions, tables",
+      "url": "https://www.irs.gov/pub/irs-pdf/p463.pdf",
+      "sha256": "ddc3bb15e437bd65c37da2036debdae78c1a0bf5a080b19d5301c81f5ec5ae5d"
+    },
+    {
+      "slug": "rfc-9457",
+      "title": "RFC 9457: Problem Details for HTTP APIs",
+      "shape": "technical spec: field names, MUST/SHOULD, examples",
+      "url": "https://www.rfc-editor.org/rfc/rfc9457.pdf",
+      "sha256": "9e556f5dcbf7dd780928cfe03ec7f2080a635e1bcb41ddbeecbe8141c67d09ed"
+    }
+  ]
+}

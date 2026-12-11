@@ -1,0 +1,43 @@
+[project]
+name = "docmind-eval"
+version = "0.1.0"
+description = "Measures DocMind's retrieval and answers against a hand-labelled golden set."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "docmind-common",
+    "httpx>=0.28",
+    "pydantic>=2.12",
+    "pypdf>=6.0",
+    # In-process: the harness imports the real retriever and chain, so a new retriever can
+    # be measured before it is deployed, and retrieval-only runs skip the LLM entirely.
+    "rag-service",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "ruff>=0.14",
+]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
+ignore = ["ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.uv.sources]
+docmind-common = { path = "../docmind-common", editable = true }
+rag-service = { path = "../rag-service", editable = true }
