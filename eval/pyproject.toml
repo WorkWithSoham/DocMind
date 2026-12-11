@@ -6,6 +6,8 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "docmind-common",
     "httpx>=0.28",
+    # Re-indexing for the chunking experiments runs the worker's real pipeline in-process.
+    "ingestion-worker",
     "pydantic>=2.12",
     "pypdf>=6.0",
     # In-process: the harness imports the real retriever and chain, so a new retriever can
@@ -41,3 +43,4 @@ addopts = "-ra --strict-markers"
 [tool.uv.sources]
 docmind-common = { path = "../docmind-common", editable = true }
 rag-service = { path = "../rag-service", editable = true }
+ingestion-worker = { path = "../ingestion-worker", editable = true }
