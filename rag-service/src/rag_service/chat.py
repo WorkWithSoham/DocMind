@@ -36,6 +36,7 @@ def get_chat_model(settings: Settings) -> BaseChatModel:
                 model=settings.llm_model,
                 api_key=SecretStr("lm-studio"),  # LM Studio ignores it, the client requires one
                 temperature=settings.llm_temperature,
+                seed=settings.llm_seed,
                 timeout=120,
                 max_retries=1,
             )

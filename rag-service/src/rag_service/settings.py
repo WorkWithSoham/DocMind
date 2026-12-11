@@ -20,6 +20,9 @@ class Settings(ModelSettings):
     retrieval_top_k: int = 5
     # Low temperature: a grounded Q&A answer should be stable, not creative.
     llm_temperature: float = 0.1
+    # Optional sampling seed. With temperature 0 it makes runs repeatable (as far as the
+    # server honours it), which the eval needs to compare configurations fairly.
+    llm_seed: int | None = None
 
     log_level: str = "INFO"
 
