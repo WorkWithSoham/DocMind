@@ -1,6 +1,7 @@
 """Runs the golden set through a retriever and records recall@k and MRR.
 
-    uv run python -m docmind_eval.run --label baseline
+    uv run python -m docmind_eval.run --label baseline              # retrieval only, seconds
+    uv run python -m docmind_eval.run --label baseline --answers    # + answers and judge, minutes
     uv run python -m docmind_eval.run --label hybrid --retriever hybrid   # (Week 2.2)
 
 Writes eval/results/<timestamp>-<label>.json with the config, the scores and every
@@ -18,13 +19,16 @@ from pathlib import Path
 from uuid import UUID
 
 from docmind_common import get_embeddings
+from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
+from rag_service.chat import get_chat_model
 from rag_service.db import create_pool
-from rag_service.retriever import PgRetriever
+from rag_service.retriever import HybridPgRetriever, KeywordPgRetriever, PgRetriever
 from rag_service.settings import Settings, get_settings
 
 from docmind_eval.corpus import EVAL_DIR, document_ids, load_corpus
 from docmind_eval.golden import GOLDEN_FILE, GoldItem, load_golden
+from docmind_eval.judge import JudgedAnswer, answer_and_judge, answer_scores
 from docmind_eval.metrics import (
     QuestionResult,
     RetrievedChunk,
@@ -35,23 +39,39 @@ from docmind_eval.metrics import (
 
 RESULTS_DIR = EVAL_DIR / "results"
 DEFAULT_KS = (1, 3, 5, 10)
+# Answers are generated at temperature 0 with a fixed seed so that two runs differ only in
+# what changed between them (and in whatever nondeterminism the server keeps anyway).
+ANSWER_SEED = 42
 
 # name -> factory(settings, pool, k, document_ids). New retrievers (hybrid, rerank) are
 # added here and compared on the same golden set without touching anything else.
 RetrieverFactory = Callable[[Settings, object, int, list[UUID]], BaseRetriever]
+
+
+def _common(settings: Settings, pool: object, k: int, ids: list[UUID]) -> dict:
+    return {"pool": pool, "embeddings": get_embeddings(settings), "k": k, "document_ids": ids}
+
+
 RETRIEVERS: dict[str, RetrieverFactory] = {
-    "vector": lambda settings, pool, k, ids: PgRetriever(
-        pool=pool, embeddings=get_embeddings(settings), k=k, document_ids=ids
+    "vector": lambda *a: PgRetriever(**_common(*a)),
+    "keyword": lambda *a: KeywordPgRetriever(**_common(*a), keyword_match="any"),
+    "keyword-all": lambda *a: KeywordPgRetriever(**_common(*a), keyword_match="all"),
+    "hybrid": lambda s, *a: HybridPgRetriever(
+        **_common(s, *a), candidates=s.retrieval_candidates, keyword_match="any"
+    ),
+    "hybrid-all": lambda s, *a: HybridPgRetriever(
+        **_common(s, *a), candidates=s.retrieval_candidates, keyword_match="all"
     ),
 }
 
 
 def retrieve_all(
     retriever: BaseRetriever, golden: Sequence[GoldItem], slug_of: dict[UUID, str]
-) -> list[QuestionResult]:
+) -> tuple[list[QuestionResult], list[list[Document]]]:
     """Retrieves once per question at the largest k: recall@k for every smaller k is read
-    from a prefix of the same ranked list, so one pass serves the whole table."""
-    results = []
+    from a prefix of the same ranked list, so one pass serves the whole table. The Documents
+    are returned too, for answer generation."""
+    results, all_docs = [], []
     for item in golden:
         docs = retriever.invoke(item.question)
         retrieved = [
@@ -63,7 +83,22 @@ def retrieve_all(
             for d in docs
         ]
         results.append(QuestionResult(gold=item, retrieved=retrieved))
-    return results
+        all_docs.append(docs)
+    return results, all_docs
+
+
+def judge_all(
+    settings: Settings, golden: Sequence[GoldItem], all_docs: Sequence[list[Document]], k: int
+) -> list[JudgedAnswer]:
+    """Answers every question from its top-k passages (what /ask would send the model),
+    then grades the answers. The judge is the same factory's model, also at temperature 0."""
+    frozen = settings.model_copy(update={"llm_temperature": 0.0, "llm_seed": ANSWER_SEED})
+    model = get_chat_model(frozen)
+    judged = []
+    for number, (item, docs) in enumerate(zip(golden, all_docs, strict=True), start=1):
+        print(f"  answering {number}/{len(golden)} {item.id}", file=sys.stderr)
+        judged.append(answer_and_judge(item, docs[:k], answerer=model, judge=model))
+    return judged
 
 
 def chunk_stats(pool: object, ids: list[UUID]) -> dict[str, float]:
@@ -93,6 +128,9 @@ def main() -> None:
     parser.add_argument("--retriever", choices=sorted(RETRIEVERS), default="vector")
     parser.add_argument("--k", type=int, nargs="+", default=list(DEFAULT_KS))
     parser.add_argument("--golden", type=Path, default=GOLDEN_FILE)
+    parser.add_argument(
+        "--answers", action="store_true", help="also generate answers and grade them (slow)"
+    )
     args = parser.parse_args()
 
     golden = load_golden(args.golden)
@@ -104,16 +142,20 @@ def main() -> None:
             ids = document_ids(conn, load_corpus())
         slug_of = {doc_id: slug for slug, doc_id in ids.items()}
         retriever = RETRIEVERS[args.retriever](settings, pool, max(args.k), list(ids.values()))
-        results = retrieve_all(retriever, golden, slug_of)
+        results, all_docs = retrieve_all(retriever, golden, slug_of)
         stats = chunk_stats(pool, list(ids.values()))
     finally:
         pool.close()
+    answer_k = settings.retrieval_top_k
+    judged = judge_all(settings, golden, all_docs, answer_k) if args.answers else []
 
     try:
         scores = {f"recall@{k}": recall_at_k(results, k) for k in sorted(args.k)}
         scores["mrr"] = mrr(results)
     except NotImplementedError:
         sys.exit("metrics.py isn't implemented yet: make tests/test_metrics.py pass first.")
+    if judged:
+        scores |= answer_scores(judged)
 
     report = {
         "label": args.label,
@@ -122,11 +164,14 @@ def main() -> None:
         "config": {
             "retriever": args.retriever,
             "embed_model": settings.embed_model,
+            "llm_model": settings.llm_model if judged else None,
+            "answer_top_k": answer_k if judged else None,
             "golden_size": len(golden),
             "answerable": sum(i.answerable for i in golden),
             **stats,
         },
         "scores": {name: round(value, 4) for name, value in scores.items()},
+        "answers": [j.to_dict() for j in judged],
         "questions": [
             {
                 "id": r.gold.id,
@@ -148,7 +193,7 @@ def main() -> None:
         f"mean {stats['mean_tokens']} tokens, git {report['git']})"
     )
     for name, value in report["scores"].items():
-        print(f"  {name:<10} {value:.3f}")
+        print(f"  {name:<22} {value:.3f}")
     misses = [q["id"] for q in report["questions"] if q["gold"]["doc"] and q["rank"] is None]
     print(f"  missed at k={max(args.k)}: {', '.join(misses) or 'none'}")
     print(f"\nwrote {out.relative_to(EVAL_DIR.parent)}")
