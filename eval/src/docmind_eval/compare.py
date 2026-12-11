@@ -46,6 +46,9 @@ def table(reports: list[dict], k: int) -> str:
     for name in names:
         cells = [_fmt(r["scores"].get(name)) for r in reports]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    if any("latency_ms" in r for r in reports):
+        cells = [_fmt(r.get("latency_ms", {}).get("mean")) for r in reports]
+        lines.append("| retrieval ms (mean) | " + " | ".join(cells) + " |")
     per_run = [tag_recall(r, k) for r in reports]
     tags = sorted({t for tr in per_run for t in tr if t != "all"})
     for tag in tags:
@@ -58,7 +61,9 @@ def table(reports: list[dict], k: int) -> str:
 def _fmt(value: float | int | None) -> str:
     if value is None:
         return "-"
-    return str(value) if isinstance(value, int) else f"{value:.3f}"
+    if isinstance(value, int):
+        return str(value)
+    return f"{value:.0f}" if value >= 10 else f"{value:.3f}"
 
 
 def main() -> None:

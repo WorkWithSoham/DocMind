@@ -11,8 +11,10 @@ to the exact run, and a regression can be debugged question by question.
 
 import argparse
 import json
+import statistics
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +25,7 @@ from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 from rag_service.chat import get_chat_model
 from rag_service.db import create_pool
+from rag_service.rerank import CrossEncoderScorer, RerankingRetriever
 from rag_service.retriever import HybridPgRetriever, KeywordPgRetriever, PgRetriever
 from rag_service.settings import Settings, get_settings
 
@@ -38,6 +41,7 @@ from docmind_eval.metrics import (
 )
 
 RESULTS_DIR = EVAL_DIR / "results"
+LATENCIES_MS: list[float] = []  # per-question retrieval time of the current run
 DEFAULT_KS = (1, 3, 5, 10)
 # Answers are generated at temperature 0 with a fixed seed so that two runs differ only in
 # what changed between them (and in whatever nondeterminism the server keeps anyway).
@@ -52,16 +56,37 @@ def _common(settings: Settings, pool: object, k: int, ids: list[UUID]) -> dict:
     return {"pool": pool, "embeddings": get_embeddings(settings), "k": k, "document_ids": ids}
 
 
+def _hybrid(settings: Settings, pool: object, k: int, ids: list[UUID], match: str) -> BaseRetriever:
+    return HybridPgRetriever(
+        **_common(settings, pool, k, ids),
+        candidates=settings.retrieval_candidates,
+        keyword_match=match,
+    )
+
+
+def _reranked(base_factory: RetrieverFactory) -> RetrieverFactory:
+    """Wraps a factory: the base fetches RERANK_CANDIDATES, the cross-encoder keeps k."""
+
+    def factory(settings: Settings, pool: object, k: int, ids: list[UUID]) -> BaseRetriever:
+        candidates = max(settings.rerank_candidates, k)
+        scorer = CrossEncoderScorer(settings.reranker_model, settings.reranker_cache_dir)
+        return RerankingRetriever(
+            base=base_factory(settings, pool, candidates, ids), scorer=scorer, k=k
+        )
+
+    return factory
+
+
 RETRIEVERS: dict[str, RetrieverFactory] = {
     "vector": lambda *a: PgRetriever(**_common(*a)),
     "keyword": lambda *a: KeywordPgRetriever(**_common(*a), keyword_match="any"),
     "keyword-all": lambda *a: KeywordPgRetriever(**_common(*a), keyword_match="all"),
-    "hybrid": lambda s, *a: HybridPgRetriever(
-        **_common(s, *a), candidates=s.retrieval_candidates, keyword_match="any"
-    ),
-    "hybrid-all": lambda s, *a: HybridPgRetriever(
-        **_common(s, *a), candidates=s.retrieval_candidates, keyword_match="all"
-    ),
+    "hybrid": lambda *a: _hybrid(*a, match="any"),
+    "hybrid-all": lambda *a: _hybrid(*a, match="all"),
+}
+RETRIEVERS |= {
+    "vector+rerank": _reranked(RETRIEVERS["vector"]),
+    "hybrid+rerank": _reranked(RETRIEVERS["hybrid"]),
 }
 
 
@@ -72,8 +97,11 @@ def retrieve_all(
     from a prefix of the same ranked list, so one pass serves the whole table. The Documents
     are returned too, for answer generation."""
     results, all_docs = [], []
+    retriever.invoke("warm-up")  # first call pays one-off costs (model load, connections)
     for item in golden:
+        started = time.perf_counter()
         docs = retriever.invoke(item.question)
+        LATENCIES_MS.append((time.perf_counter() - started) * 1000)
         retrieved = [
             RetrievedChunk(
                 doc=slug_of.get(UUID(str(d.metadata["document_id"]))),
@@ -170,6 +198,10 @@ def main() -> None:
             "answerable": sum(i.answerable for i in golden),
             **stats,
         },
+        "latency_ms": {
+            "mean": round(statistics.fmean(LATENCIES_MS), 1),
+            "p95": round(statistics.quantiles(LATENCIES_MS, n=20)[-1], 1),
+        },
         "scores": {name: round(value, 4) for name, value in scores.items()},
         "answers": [j.to_dict() for j in judged],
         "questions": [
@@ -194,6 +226,10 @@ def main() -> None:
     )
     for name, value in report["scores"].items():
         print(f"  {name:<22} {value:.3f}")
+    print(
+        f"  retrieval latency      mean {report['latency_ms']['mean']} ms, "
+        f"p95 {report['latency_ms']['p95']} ms"
+    )
     misses = [q["id"] for q in report["questions"] if q["gold"]["doc"] and q["rank"] is None]
     print(f"  missed at k={max(args.k)}: {', '.join(misses) or 'none'}")
     print(f"\nwrote {out.relative_to(EVAL_DIR.parent)}")
